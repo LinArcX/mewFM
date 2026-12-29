@@ -190,6 +190,14 @@ public:
 
   /** @return The current filter string. */
   const std::string& filter() const;
+  /** @return The History table horizontal scroll offset. */
+  float historyScrollX() const;
+
+  /**
+   * @brief Sets the History table horizontal scroll offset.
+   * @param scrollX New horizontal scroll offset.
+   */
+  void setHistoryScrollX(float scrollX);
 
   /**
    * @brief Resets navigation stacks and loads @p path as the initial directory.
@@ -571,6 +579,7 @@ private:
   std::vector<Entry> m_allEntries;            ///< Unfiltered entries of the current directory.
   std::vector<Entry> m_entries;               ///< Filtered and sorted entries exposed to the UI.
   std::string m_filter;                       ///< Active substring filter.
+  float m_historyScrollX = 0.0f;              ///< Horizontal scroll offset for the History table.
   std::vector<std::string> m_backStack;       ///< History for the Back button.
   std::vector<std::string> m_forwardStack;    ///< History for the Forward button.
 

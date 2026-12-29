@@ -3539,45 +3539,80 @@ static void drawHistoryModal(
   const float padY = 10.0f;
   const float headerH = rowH + padY;
   const float listH = boxH - headerH - padY - 50.0f;
+  const float tableW = boxW - 40.0f;
 
   nvgBeginPath(vg);
-  nvgRoundedRect(vg, tableX, tableY, boxW - 40.0f, headerH, 4.0f);
+  nvgRoundedRect(vg, tableX, tableY, tableW, headerH, 4.0f);
   nvgFillColor(vg, nvgRGBf(0.16f, 0.16f, 0.16f));
   nvgFill(vg);
   nvgStrokeColor(vg, nvgRGBf(0.12f, 0.12f, 0.12f));
   nvgStrokeWidth(vg, 1.0f);
   nvgStroke(vg);
 
-  float bounds[4];
-  nvgTextBounds(vg, tableX + 14.0f, tableY + headerH * 0.5f, "Time", nullptr, bounds);
-  float colTime = tableX + 14.0f;
+  const float pad = 14.0f;
+  const float gap = 10.0f;
+
+  const float wTime = 90.0f;
+  const float wAction = 60.0f;
+  const float wName = 150.0f;
+  const float wFrom = 200.0f;
+  const float wTo = 150.0f;
+  const float wResult = 60.0f;
+
+  const float colTime = tableX + pad;
+  const float colAction = colTime + wTime + gap;
+  const float colName = colAction + wAction + gap;
+  const float colFrom = colName + wName + gap;
+  const float colTo = colFrom + wFrom + gap;
+  const float colResult = colTo + wTo + gap;
+  const float contentW = colResult + wResult - tableX;
+
+  float maxScroll = contentW - tableW;
+  if (maxScroll < 0.0f)
+  {
+    maxScroll = 0.0f;
+  }
+
+  float scrollX = app.fm.historyScrollX();
+  if (scrollX > maxScroll)
+  {
+    scrollX = maxScroll;
+  }
+  app.fm.setHistoryScrollX(scrollX);
+
+  nvgSave(vg);
+  nvgScissor(vg, tableX, tableY, tableW, headerH);
+
+  nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
   nvgFillColor(vg, nvgRGBf(0.75f, 0.75f, 0.75f));
-  nvgText(vg, colTime, tableY + headerH * 0.5f, "Time", nullptr);
-  float xTime = colTime + (bounds[2] - bounds[0]) + 24.0f;
 
-  nvgTextBounds(vg, xTime, tableY + headerH * 0.5f, "Action", nullptr, bounds);
-  float colAction = xTime;
-  nvgText(vg, colAction, tableY + headerH * 0.5f, "Action", nullptr);
-  float xAction = colAction + (bounds[2] - bounds[0]) + 24.0f;
+  nvgText(vg, colTime - scrollX, tableY + headerH * 0.5f, truncateToWidth(vg, "Time", wTime).c_str(), nullptr);
+  nvgText(vg, colAction - scrollX, tableY + headerH * 0.5f, truncateToWidth(vg, "Action", wAction).c_str(), nullptr);
+  nvgText(vg, colName - scrollX, tableY + headerH * 0.5f, truncateToWidth(vg, "Name", wName).c_str(), nullptr);
+  nvgText(vg, colFrom - scrollX, tableY + headerH * 0.5f, truncateToWidth(vg, "From", wFrom).c_str(), nullptr);
+  nvgText(vg, colTo - scrollX, tableY + headerH * 0.5f, truncateToWidth(vg, "To", wTo).c_str(), nullptr);
+  nvgText(vg, colResult - scrollX, tableY + headerH * 0.5f, truncateToWidth(vg, "Result", wResult).c_str(), nullptr);
 
-  nvgTextBounds(vg, xAction, tableY + headerH * 0.5f, "Name", nullptr, bounds);
-  float colName = xAction;
-  nvgText(vg, colName, tableY + headerH * 0.5f, "Name", nullptr);
-  float xName = colName + (bounds[2] - bounds[0]) + 24.0f;
+  nvgRestore(vg);
 
-  nvgTextBounds(vg, xName, tableY + headerH * 0.5f, "From", nullptr, bounds);
-  float colFrom = xName;
-  nvgText(vg, colFrom, tableY + headerH * 0.5f, "From", nullptr);
-  float xFrom = colFrom + (bounds[2] - bounds[0]) + 24.0f;
+  const float hbarY = tableY + headerH - 2.0f;
+  const float hbarH = 4.0f;
+  const float hbarTrackX = tableX;
+  const float hbarThumbW = (contentW > tableW) ? (tableW * tableW / contentW) : tableW;
+  const float hbarThumbX = (contentW > tableW) ? (hbarTrackX + (tableW - hbarThumbW) * (scrollX / maxScroll)) : hbarTrackX;
 
-  nvgTextBounds(vg, xFrom, tableY + headerH * 0.5f, "To", nullptr, bounds);
-  float colTo = xFrom;
-  nvgText(vg, colTo, tableY + headerH * 0.5f, "To", nullptr);
-  float xTo = colTo + (bounds[2] - bounds[0]) + 24.0f;
+  nvgBeginPath(vg);
+  nvgRoundedRect(vg, hbarTrackX, hbarY, tableW, hbarH, hbarH * 0.5f);
+  nvgFillColor(vg, nvgRGBf(0.18f, 0.18f, 0.18f));
+  nvgFill(vg);
 
-  nvgTextBounds(vg, xTo, tableY + headerH * 0.5f, "Result", nullptr, bounds);
-  float colResult = xTo;
-  nvgText(vg, colResult, tableY + headerH * 0.5f, "Result", nullptr);
+  if (hbarThumbW > 0.0f)
+  {
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, hbarThumbX, hbarY, hbarThumbW, hbarH, hbarH * 0.5f);
+    nvgFillColor(vg, nvgRGBf(0.45f, 0.45f, 0.45f));
+    nvgFill(vg);
+  }
 
   const auto& hist = app.fm.history();
   if (hist.empty())
@@ -3591,7 +3626,8 @@ static void drawHistoryModal(
   else
   {
     nvgSave(vg);
-    nvgScissor(vg, tableX, tableY + headerH, boxW - 40.0f, listH);
+    nvgScissor(vg, tableX, tableY + headerH, tableW, listH);
+    nvgTranslate(vg, -scrollX, 0.0f);
     nvgFontSize(vg, g_fontSize - 1.0f);
     nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
 
@@ -3604,32 +3640,53 @@ static void drawHistoryModal(
       const FileOpHistoryEntry& e = hist[static_cast<size_t>(i)];
       float ry = tableY + headerH + static_cast<float>(i - startRow) * rowH;
       float cy = ry + rowH * 0.5f;
-      float pad = 14.0f;
-      float maxFromW = xTo - xFrom - pad;
-      float maxToW = boxW - 40.0f - pad - pad - xTo - pad;
 
-      nvgFillColor(vg, (i % 2 == 0) ? nvgRGBAf(1.0f, 1.0f, 1.0f, 0.045f) : nvgRGBAf(0.0f, 0.0f, 0.0f, 0.0f));
-      nvgBeginPath(vg);
-      nvgRect(vg, tableX, ry, boxW - 40.0f, rowH);
-      nvgFill(vg);
+      if ((i % 2) == 0)
+      {
+        nvgFillColor(vg, nvgRGBAf(1.0f, 1.0f, 1.0f, 0.035f));
+        nvgBeginPath(vg);
+        nvgRect(vg, tableX + scrollX, ry, contentW, rowH);
+        nvgFill(vg);
+      }
 
       nvgFillColor(vg, nvgRGBf(0.75f, 0.75f, 0.75f));
-      nvgText(vg, xTime, cy, truncateToWidth(vg, e.timestamp, 140.0f).c_str(), nullptr);
+      nvgText(vg, colTime, cy, truncateToWidth(vg, e.timestamp, wTime).c_str(), nullptr);
 
       nvgFillColor(vg, nvgRGBf(0.95f, 0.95f, 0.95f));
-      nvgText(vg, xAction, cy, truncateToWidth(vg, e.action, 90.0f).c_str(), nullptr);
-      nvgText(vg, xName, cy, truncateToWidth(vg, e.name, xFrom - xName - pad).c_str(), nullptr);
+      nvgText(vg, colAction, cy, truncateToWidth(vg, e.action, wAction).c_str(), nullptr);
+      nvgText(vg, colName, cy, truncateToWidth(vg, e.name, wName).c_str(), nullptr);
+
       nvgFillColor(vg, nvgRGBf(0.70f, 0.70f, 0.70f));
-      nvgText(vg, xFrom, cy, truncateToWidth(vg, e.srcDir, maxFromW).c_str(), nullptr);
-      nvgText(vg, xTo, cy, truncateToWidth(vg, e.dstDir, maxToW).c_str(), nullptr);
+      nvgText(vg, colFrom, cy, truncateToWidth(vg, e.srcDir, wFrom).c_str(), nullptr);
+      nvgText(vg, colTo, cy, truncateToWidth(vg, e.dstDir, wTo).c_str(), nullptr);
 
       nvgFillColor(vg, e.success ? nvgRGBf(0.45f, 0.80f, 0.45f) : nvgRGBf(0.85f, 0.35f, 0.35f));
-      nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
-      nvgText(vg, xTo + maxToW + pad + 24.0f, cy, e.success ? "OK" : "Failed", nullptr);
+      nvgText(vg, colResult, cy, truncateToWidth(vg, e.success ? "OK" : "Failed", wResult).c_str(), nullptr);
       nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
     }
 
     nvgRestore(vg);
+  }
+
+  const float tableBottom = tableY + headerH + listH + 6.0f;
+  if (inRect(g_mouseX, g_mouseY, tableX, tableY, tableW, tableBottom - tableY))
+  {
+    float newScroll = app.fm.historyScrollX() + g_scrollY * 40.0f;
+    float maxScroll = contentW - tableW;
+    if (maxScroll < 0.0f)
+    {
+      maxScroll = 0.0f;
+    }
+    if (newScroll < 0.0f)
+    {
+      newScroll = 0.0f;
+    }
+    if (newScroll > maxScroll)
+    {
+      newScroll = maxScroll;
+    }
+    app.fm.setHistoryScrollX(newScroll);
+    g_scrollY = 0.0f;
   }
 
   const float btnW = 90.0f;
@@ -6900,6 +6957,10 @@ static void handleModalResult(AppState& app)
 static void applyScroll(AppState& app, float listH)
 {
   const float sidebarW = kSidebarWidth * app.sidebarAnim;
+  if (app.historyModalVisible)
+  {
+    return;
+  }
   if (sidebarW > 1.0f && g_mouseX >= 0.0f && g_mouseX < sidebarW)
   {
     app.sidebarScrollY -= g_scrollY * 40.0f;

@@ -1805,6 +1805,19 @@ const std::string& FileManager::filter() const
 {
   return m_filter;
 }
+float FileManager::historyScrollX() const
+{
+  return m_historyScrollX;
+}
+
+void FileManager::setHistoryScrollX(float scrollX)
+{
+  if (scrollX < 0.0f)
+  {
+    scrollX = 0.0f;
+  }
+  m_historyScrollX = scrollX;
+}
 
 
 void FileManager::applyFilter()
