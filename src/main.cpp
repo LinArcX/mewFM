@@ -306,6 +306,7 @@ namespace
     int dragTargetIndex = -1;                          ///< Row index of the hovered target folder.
     float dragRowStartX = 0.0f;                        ///< Mouse X at drag start.
     float dragRowStartY = 0.0f;                        ///< Mouse Y at drag start.
+    bool gridView = false;                             ///< True when the file list is shown as a grid.
   };
 
   float g_mouseX = 0.0f;
@@ -841,6 +842,10 @@ static void loadConfig(AppState& app)
       app.sidebarVisible = (val != "0");
       app.sidebarAnim = app.sidebarVisible ? 1.0f : 0.0f;
     }
+    else if (key == "gridView")
+    {
+      app.gridView = (val != "0");
+    }
     else if (key == "followSymlinks")
     {
       app.fm.setFollowSymlinks(val != "0");
@@ -961,6 +966,7 @@ static void saveConfig(const AppState& app)
   out << "fontSize=" << g_fontSize << "\n";
   out << "fontPath=" << app.savedFontPath << "\n";
   out << "sidebarVisible=" << (app.sidebarVisible ? "1" : "0") << "\n";
+  out << "gridView=" << (app.gridView ? "1" : "0") << "\n";
   out << "followSymlinks=" << (app.fm.followSymlinks() ? "1" : "0") << "\n";
   out << "previewVisible=" << (app.previewVisible ? "1" : "0") << "\n";
   out << "previewWidth=" << app.previewWidth << "\n";
@@ -4523,6 +4529,53 @@ static void drawTopBar(NVGcontext* vg, AppState& app, float w)
     }
   }
   x += kBtnSize + kBtnGap;
+  {
+    const bool toggleHover = inRect(g_mouseX, g_mouseY, x, kBtnY, kBtnSize, kBtnSize);
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, x, kBtnY, kBtnSize, kBtnSize, 4.0f);
+    nvgFillColor(vg, toggleHover ? nvgRGBf(0.30f, 0.30f, 0.30f)
+                                 : nvgRGBf(0.20f, 0.20f, 0.20f));
+    nvgFill(vg);
+    nvgStrokeColor(vg, nvgRGBf(0.10f, 0.10f, 0.10f));
+    nvgStrokeWidth(vg, 1.0f);
+    nvgStroke(vg);
+
+    const float cx = x + kBtnSize * 0.5f;
+    const float cy = kBtnY + kBtnSize * 0.5f;
+    const float cardW = 6.0f;
+    const float cardH = 6.0f;
+    const float gapW = 2.0f;
+    const float gapH = 2.0f;
+    const float gridW = cardW * 2.0f + gapW;
+    const float gridH = cardH * 2.0f + gapH;
+    const float startX = cx - gridW * 0.5f;
+    const float startY = cy - gridH * 0.5f;
+
+    nvgBeginPath(vg);
+    for (int r = 0; r < 2; r++)
+    {
+      for (int c = 0; c < 2; c++)
+      {
+        float tx = startX + c * (cardW + gapW);
+        float ty = startY + r * (cardH + gapH);
+        nvgRect(vg, tx, ty, cardW, cardH);
+      }
+    }
+    nvgStrokeColor(vg, nvgRGBf(0.88f, 0.88f, 0.88f));
+    nvgStrokeWidth(vg, 1.0f);
+    nvgStroke(vg);
+
+    if (toggleHover)
+    {
+      g_tooltip = app.gridView ? "List View" : "Grid View";
+    }
+    if (toggleHover && g_mouseClicked)
+    {
+      app.gridView = !app.gridView;
+      saveConfig(app);
+    }
+  }
+  x += kBtnSize + kBtnGap;
 
   bool homeHover = inRect(g_mouseX, g_mouseY, x, kBtnY, kBtnSize, kBtnSize);
   bndToolButton(vg, x, kBtnY, kBtnSize, kBtnSize, BND_CENTER,
@@ -5641,6 +5694,135 @@ static void drawPreviewPanel(
  * @param w   List width.
  * @param h   List height.
  */
+/**
+ * @brief Draws all visible file entries as a grid.
+ * @param vg  NanoVG context.
+ * @param app Application state.
+ * @param x   Grid X.
+ * @param y   Grid Y.
+ * @param w   Grid width.
+ * @param h   Grid height.
+ */
+static void drawGridRows(NVGcontext* vg,
+                         const AppState& app,
+                         float x, float y, float w, float h)
+{
+  const auto& entries = app.fm.entries();
+  const int count = static_cast<int>(entries.size());
+  if (count == 0)
+  {
+    return;
+  }
+
+  const float pad = 10.0f;
+  const float gap = 8.0f;
+  const float cardW = 148.0f;
+  const float cardH = 108.0f;
+
+  if (w <= pad * 2.0f)
+  {
+    return;
+  }
+
+  int columns = static_cast<int>((w - pad * 2.0f + gap) / (cardW + gap));
+  if (columns < 1)
+  {
+    columns = 1;
+  }
+
+  float innerW = w - pad * 2.0f;
+  float gridW = static_cast<float>(columns) * cardW + static_cast<float>(columns - 1) * gap;
+  if (gridW > innerW)
+  {
+    gridW = innerW;
+  }
+  float startX = x + pad + ((innerW - gridW) * 0.5f);
+  float contentH = h - pad * 2.0f;
+  int rows = static_cast<int>((contentH + gap) / (cardH + gap));
+  if (rows < 1)
+  {
+    return;
+  }
+
+  int firstIndex = static_cast<int>(
+    app.scrollOffset / (cardH + gap) * static_cast<float>(columns));
+  if (firstIndex < 0)
+  {
+    firstIndex = 0;
+  }
+  int lastVisibleIndex = firstIndex + rows * columns - 1;
+  if (lastVisibleIndex >= count)
+  {
+    lastVisibleIndex = count - 1;
+  }
+
+  nvgFontFaceId(vg, g_activeFontId);
+  nvgFontSize(vg, g_fontSize - 2.0f);
+  nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+
+  for (int i = firstIndex; i <= lastVisibleIndex && i < count; i++)
+  {
+    int pos = i - firstIndex;
+    int col = pos % columns;
+    int row = pos / columns;
+
+    float cellX = startX + static_cast<float>(col) * (cardW + gap);
+    float cellY = y + pad + static_cast<float>(row) * (cardH + gap);
+
+    if (cellY > y + h)
+    {
+      break;
+    }
+    if (cellY + cardH < y)
+    {
+      continue;
+    }
+
+    const Entry& e = entries[static_cast<size_t>(i)];
+    bool selected = isEntrySelected(app, i);
+    bool hover = inRect(g_mouseX, g_mouseY, cellX, cellY, cardW, cardH);
+    bool isTarget = app.isDragging && i == app.dragTargetIndex;
+    bool isSource = app.isDragging && selected;
+
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, cellX, cellY, cardW, cardH, 6.0f);
+    if (selected)
+    {
+      nvgFillColor(vg, app.theme.rowSelected);
+    }
+    else if (isTarget)
+    {
+      nvgFillColor(vg, nvgRGBAf(0.2f, 0.6f, 0.2f, 0.4f));
+    }
+    else if (isSource)
+    {
+      nvgFillColor(vg, nvgRGBAf(0.0f, 0.0f, 0.0f, 0.2f));
+    }
+    else if (hover)
+    {
+      nvgFillColor(vg, app.theme.rowHover);
+    }
+    else
+    {
+      nvgFillColor(vg, nvgRGBf(0.18f, 0.18f, 0.18f));
+    }
+    nvgFill(vg);
+    nvgStrokeColor(vg, isTarget ? nvgRGBf(0.4f, 0.8f, 0.4f) : nvgRGBf(0.10f, 0.10f, 0.10f));
+    nvgStrokeWidth(vg, isTarget ? 1.5f : 1.0f);
+    nvgStroke(vg);
+
+    bndIcon(vg, cellX + pad, cellY + pad, iconForEntry(e));
+
+    std::string nameText = truncateToWidth(vg, e.name, cardW - pad * 2.0f);
+    std::string typeText = truncateToWidth(vg, e.typeText, cardW - pad * 2.0f);
+    std::string sizeText = truncateToWidth(vg, e.sizeText, cardW - pad * 2.0f);
+
+    nvgFillColor(vg, app.theme.text);
+    nvgText(vg, cellX + pad, cellY + cardH - 42.0f, nameText.c_str(), nullptr);
+    nvgText(vg, cellX + pad, cellY + cardH - 22.0f, sizeText.c_str(), nullptr);
+    nvgText(vg, cellX + pad, cellY + cardH - 4.0f, typeText.c_str(), nullptr);
+  }
+}
 static void drawRows(NVGcontext* vg,
                      const AppState& app,
                      float x, float y, float w, float h)
@@ -8003,7 +8185,14 @@ int main(int argc, char** argv)
       else
       {
         drawMainHeader(vg, app, mainX, mainY, mainW);
-        drawRows(vg, app, mainX, listTop, mainW, listH);
+        if (app.gridView)
+        {
+          drawGridRows(vg, app, mainX, listTop, mainW, listH);
+        }
+        else
+        {
+          drawRows(vg, app, mainX, listTop, mainW, listH);
+        }
       }
       if (previewW > 1.0f)
       {

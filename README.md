@@ -12,6 +12,7 @@ A minimal, fast file manager for Linux, written in C++ with GLFW, NanoVG, and ou
 - Resizable columns (drag separator in the header row)
 - Sortable columns (click to sort, click again to toggle asc/desc)
 - Extension-aware icons (images, video, audio, documents, fonts, code)
+- List/Grid view toggle (toolbar button, persisted)
 - Broken symlinks shown with a "Broken link" type (never hidden)
 - Copy / move preserve symlinks as links (never followed)
 - Symlinks marked with " ->" in the Type column; "Toggle Symlink Following" in the empty-space context menu
@@ -87,7 +88,7 @@ Session state is persisted to `$XDG_CONFIG_HOME/mewFM/config` (falling back
 to `$HOME/.config/mewFM/config` when `XDG_CONFIG_HOME` is unset). The file
 stores column widths, theme colors, sort field and direction, the
 hidden-files toggle, sidebar and preview visibility, the last visited path,
-collapsed sidebar sections, and user bookmarks.
+collapsed sidebar sections, the List/Grid view toggle, and user bookmarks.
 
 ## Requirements
 
