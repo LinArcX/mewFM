@@ -90,6 +90,19 @@ struct FileOpProgress
 };
 
 /**
+ * @brief One persisted copy/move history entry.
+ */
+struct FileOpHistoryEntry
+{
+  std::string action;                 ///< "Copy" or "Move".
+  std::string srcDir;                 ///< Source directory.
+  std::string dstDir;                 ///< Destination directory.
+  std::string name;                   ///< Top-level entry name.
+  std::string timestamp;              ///< Operation timestamp.
+  bool success;                       ///< True if the operation completed successfully.
+};
+
+/**
  * @brief Owns the current directory, its entries, and all filesystem
  *        operations performed by the application.
  *
@@ -305,6 +318,21 @@ public:
   /** @return True if the current file operation is paused. */
   bool fileOpPaused() const;
 
+  /** @return Copy/move history entries in chronological order. */
+  const std::vector<FileOpHistoryEntry>& history() const;
+
+  /**
+   * @brief Loads persisted copy/move history.
+   * @return True if the history file was opened, false otherwise.
+   */
+  [[nodiscard]] bool loadHistory();
+
+  /**
+   * @brief Persists copy/move history to disk.
+   * @return True on success, false if the file cannot be written.
+   */
+  [[nodiscard]] bool saveHistory() const;
+
   /** @return The current clipboard mode (None, Copy, or Cut). */
   ClipboardMode clipboardMode() const;
 
@@ -442,6 +470,11 @@ private:
    * @brief Resets all fields related to a running file operation.
    */
   void clearFileOp();
+  /**
+   * @brief Returns the history file path.
+   * @return History file path, or an empty string if HOME is unset.
+   */
+  static std::string historyFilePath();
 
   /**
    * @brief Populates @p out with metadata for a single entry.
@@ -451,6 +484,19 @@ private:
    * @return True on success.
    */
   bool buildEntry(const std::string& fullPath, const std::string& name, Entry& out);
+  /**
+   * @brief Appends one copy/move history entry.
+   * @param action  "Copy" or "Move".
+   * @param srcDir  Source directory.
+   * @param dstDir  Destination directory.
+   * @param names   Top-level names involved in the operation.
+   * @param success True if the operation succeeded.
+   */
+  void addHistoryEntry(const std::string& action,
+                       const std::string& srcDir,
+                       const std::string& dstDir,
+                       const std::vector<std::string>& names,
+                       bool success);
 
   /**
    * @brief Sorts m_entries using the current sort field and direction.
@@ -508,6 +554,8 @@ private:
 
   bool m_showHidden = false;                  ///< True if hidden files are shown.
   bool m_followSymlinks = true;               ///< True if symlink-to-folder navigation follows the link.
+
+  std::vector<FileOpHistoryEntry> m_history;  ///< Persisted copy/move history.
 
   FileOpKind m_opKind = FileOpKind::None;     ///< Current high-level operation kind.
   FileOpStage m_opStage = FileOpStage::None;  ///< Current stage of the operation.

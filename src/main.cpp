@@ -153,6 +153,7 @@ namespace
     AddBookmark,    ///< Add the selected folder to Bookmarks.
     RemoveBookmark, ///< Remove the selected folder from Bookmarks.
     ToggleFollowSymlinks, ///< Toggle whether navigating into a symlink follows it.
+    ShowHistory,          ///< Show copy/move history.
     OpenWith,       ///< Open the selection with a chosen application.
   };
 
@@ -913,6 +914,10 @@ static void loadConfig(AppState& app)
     app.fm.setSort(static_cast<SortField>(savedSortField), savedSortDir == 0);
   }
 
+  if (!app.fm.loadHistory())
+  {
+    return;
+  }
   if (savedHidden)
   {
     app.fm.setShowHidden(true);
@@ -972,6 +977,10 @@ static void saveConfig(const AppState& app)
   out << "previewWidth=" << app.previewWidth << "\n";
   out << "sortField=" << static_cast<int>(app.fm.sortField()) << "\n";
   out << "sortDir=" << (app.fm.sortAscending() ? "0" : "1") << "\n";
+  if (!app.fm.saveHistory())
+  {
+    return;
+  }
   for (const auto& s : app.sections)
   {
     out << "collapsed_" << s.key << "=" << (s.collapsed ? "1" : "0") << "\n";
@@ -6820,6 +6829,56 @@ static bool menuItemEnabled(const AppState& app, const MenuItem& item, int rowId
  * @param app Application state.
  * @return True if browsing the Trash folder.
  */
+static std::string escapeHistoryText(const std::string& s)
+{
+  std::string out;
+  out.reserve(s.size());
+  for (size_t i = 0; i < s.size(); i++)
+  {
+    const char c = s[i];
+    if (c == '\n')
+    {
+      out += "\\n";
+    }
+    else if (c == '\r')
+    {
+      out += "\\r";
+    }
+    else if (c == '\t')
+    {
+      out += "\\t";
+    }
+    else
+    {
+      out.push_back(c);
+    }
+  }
+  return out;
+}
+
+static std::string buildHistoryText(const AppState& app)
+{
+  const auto& hist = app.fm.history();
+  if (hist.empty())
+  {
+    return "No copy/move history.\n";
+  }
+  std::string msg;
+  for (size_t i = 0; i < hist.size(); i++)
+  {
+    const FileOpHistoryEntry& e = hist[i];
+    msg += e.timestamp + " ";
+    msg += e.action + " ";
+    msg += escapeHistoryText(e.name);
+    msg += " from ";
+    msg += escapeHistoryText(e.srcDir);
+    msg += " to ";
+    msg += escapeHistoryText(e.dstDir);
+    msg += e.success ? "\n" : " [failed]\n";
+  }
+  return msg;
+}
+
 static bool isInsideTrash(const AppState& app)
 {
   std::string root = FileManager::trashRootDir();
@@ -6874,7 +6933,8 @@ static std::vector<MenuItem> buildEmptyMenuItems(const AppState& app)
   {
     items.push_back({"Empty Trash", MenuAction::EmptyTrash, true, std::string(), std::vector<MenuItem>()});
   }
-  items.push_back({"Toggle Symlink Following", MenuAction::ToggleFollowSymlinks, true, std::string(), std::vector<MenuItem>()});
+  items.push_back({"Toggle Symlink Following", MenuAction::ToggleFollowSymlinks, true, std::string(), std::vector<MenuItem>()});  items.push_back({"Toggle Symlink Following", MenuAction::ToggleFollowSymlinks, true, std::string(), std::vector<MenuItem>()});
+  items.push_back({"Show History", MenuAction::ShowHistory, true, std::string(), std::vector<MenuItem>()});
   items.push_back({"Refresh", MenuAction::Refresh, true, std::string(), std::vector<MenuItem>()});
   return items;
 }
@@ -7346,6 +7406,10 @@ static void executeMenuAction(AppState& app, MenuAction action, int rowIdx)
       app.toast.show(app.fm.followSymlinks() ? "Symlink following: on" : "Symlink following: off");
       saveConfig(app);
       break;
+    case MenuAction::ShowHistory:
+      app.modal.openInfo("History", buildHistoryText(app));
+      break;
+
     case MenuAction::OpenWith:
       if (rowIdx >= 0)
       {

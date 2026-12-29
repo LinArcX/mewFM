@@ -64,6 +64,26 @@ static std::string currentIsoDateTime()
 }
 
 /**
+ * @brief Returns the persisted copy/move history file path.
+ * @return "$XDG_CONFIG_HOME/mewFM/history", or "$HOME/.config/mewFM/history".
+ */
+static std::string historyFilePathForFileManager()
+{
+  const char* xdg = std::getenv("XDG_CONFIG_HOME");
+  std::string base;
+  if (xdg != nullptr && xdg[0] != '\0')
+  {
+    base = xdg;
+  }
+  else
+  {
+    const char* home = std::getenv("HOME");
+    base = (home != nullptr) ? std::string(home) + "/.config" : ".";
+  }
+  return base + "/mewFM/history";
+}
+
+/**
  * @brief Percent-encodes @p s for use in a .trashinfo Path= field.
  *
  * Follows the freedesktop.org trash specification: unreserved characters
@@ -982,6 +1002,96 @@ bool FileManager::buildFileOpPlan(const std::string& srcDir,
   return true;
 }
 
+void FileManager::addHistoryEntry(const std::string& action,
+                                  const std::string& srcDir,
+                                  const std::string& dstDir,
+                                  const std::vector<std::string>& names,
+                                  bool success)
+{
+  for (size_t i = 0; i < names.size(); i++)
+  {
+    FileOpHistoryEntry e;
+    e.action = action;
+    e.srcDir = srcDir;
+    e.dstDir = dstDir;
+    e.name = names[i];
+    e.timestamp = currentIsoDateTime();
+    e.success = success;
+    m_history.push_back(e);
+  }
+  if (!saveHistory())
+  {
+    return;
+  }
+}
+
+const std::vector<FileOpHistoryEntry>& FileManager::history() const
+{
+  return m_history;
+}
+
+[[nodiscard]] bool FileManager::loadHistory()
+{
+  m_history.clear();
+  std::string path = historyFilePathForFileManager();
+  std::error_code ec;
+  std::filesystem::create_directories(
+    std::filesystem::path(path).parent_path(), ec);
+  std::ifstream in(path);
+  if (!in)
+  {
+    return false;
+  }
+  std::string line;
+  while (std::getline(in, line))
+  {
+    if (line.empty())
+    {
+      continue;
+    }
+    size_t first = line.find('|');
+    size_t second = line.find('|', first + 1);
+    size_t third = line.find('|', second + 1);
+    size_t fourth = line.find('|', third + 1);
+    size_t fifth = line.find('|', fourth + 1);
+    if (first == std::string::npos || second == std::string::npos ||
+        third == std::string::npos || fourth == std::string::npos ||
+        fifth == std::string::npos)
+    {
+      continue;
+    }
+    FileOpHistoryEntry e;
+    e.action = line.substr(0, first);
+    e.srcDir = line.substr(first + 1, second - first - 1);
+    e.dstDir = line.substr(second + 1, third - second - 1);
+    e.name = line.substr(third + 1, fourth - third - 1);
+    e.timestamp = line.substr(fourth + 1, fifth - fourth - 1);
+    e.success = (line.substr(fifth + 1) == "1");
+    m_history.push_back(e);
+  }
+  return true;
+}
+
+bool FileManager::saveHistory() const
+{
+  std::string path = historyFilePathForFileManager();
+  std::error_code ec;
+  std::filesystem::create_directories(
+    std::filesystem::path(path).parent_path(), ec);
+  std::ofstream out(path);
+  if (!out)
+  {
+    return false;
+  }
+  for (size_t i = 0; i < m_history.size(); i++)
+  {
+    const FileOpHistoryEntry& e = m_history[i];
+    out << e.action << '|' << e.srcDir << '|' << e.dstDir << '|' << e.name << '|'
+        << e.timestamp << '|' << (e.success ? "1" : "0") << '\n';
+  }
+  return out.good();
+}
+
 bool FileManager::startPaste()
 {
   if (m_clipboardMode == ClipboardMode::None || m_clipboardNames.empty())
@@ -1434,6 +1544,14 @@ void FileManager::finalizeFileOp(bool success)
   m_opProgress.paused = false;
   m_opProgress.doneBytes = m_opDoneBytes;
   m_opProgress.totalBytes = m_opTotalBytes;
+  m_opStage = FileOpStage::None;
+  m_opKind = FileOpKind::None;  m_opProgress.doneBytes = m_opDoneBytes;
+  m_opProgress.totalBytes = m_opTotalBytes;
+  addHistoryEntry(m_opKind == FileOpKind::Move ? "Move" : "Copy",
+                  m_opSrcDir,
+                  m_opDstDir,
+                  m_opTopNames,
+                  success);
   m_opStage = FileOpStage::None;
   m_opKind = FileOpKind::None;
   m_opFailed = !success;

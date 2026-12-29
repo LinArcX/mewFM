@@ -40,4 +40,5 @@
 
 ## TODO
 □ List / grid view toggle
+☑ Copy/move history
 □ Permission editor in Properties
