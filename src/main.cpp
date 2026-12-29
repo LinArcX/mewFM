@@ -153,7 +153,6 @@ namespace
     AddBookmark,    ///< Add the selected folder to Bookmarks.
     RemoveBookmark, ///< Remove the selected folder from Bookmarks.
     ToggleFollowSymlinks, ///< Toggle whether navigating into a symlink follows it.
-    ShowHistory,          ///< Show copy/move history.
     OpenWith,       ///< Open the selection with a chosen application.
   };
 
@@ -4431,6 +4430,8 @@ static void drawTabBar(NVGcontext* vg, AppState& app, float w)
  * @param app Application state.
  * @param w   Window width.
  */
+static std::string buildHistoryText(const AppState& app);
+
 static void drawTopBar(NVGcontext* vg, AppState& app, float w)
 {
   FileManager& fm = app.fm;
@@ -4727,6 +4728,24 @@ static void drawTopBar(NVGcontext* vg, AppState& app, float w)
     }
   }
 
+  {
+    const float historyBtnX = filterBoxX - kBtnSize - kBtnGap;
+    const float historyBtnY = kTabBarHeight + (kToolBarHeight - kBtnSize) * 0.5f;
+    const bool historyHover = inRect(g_mouseX, g_mouseY, historyBtnX, historyBtnY, kBtnSize, kBtnSize);
+
+    bndToolButton(vg, historyBtnX, historyBtnY, kBtnSize, kBtnSize, BND_CENTER,
+                  historyHover ? BND_HOVER : BND_DEFAULT, BND_ICON_FILE_BACKUP, "");
+
+    if (historyHover)
+    {
+      g_tooltip = "Show History";
+    }
+    if (historyHover && g_mouseClicked)
+    {
+      app.modal.openInfo("History", buildHistoryText(app));
+      g_mouseClicked = false;
+    }
+  }
   {
     const float filterBoxY = kTabBarHeight + (kToolBarHeight - kFilterBoxH) * 0.5f;
     bool filterHover = inRect(g_mouseX, g_mouseY, filterBoxX, filterBoxY, kFilterBoxW, kFilterBoxH);
@@ -6933,8 +6952,7 @@ static std::vector<MenuItem> buildEmptyMenuItems(const AppState& app)
   {
     items.push_back({"Empty Trash", MenuAction::EmptyTrash, true, std::string(), std::vector<MenuItem>()});
   }
-  items.push_back({"Toggle Symlink Following", MenuAction::ToggleFollowSymlinks, true, std::string(), std::vector<MenuItem>()});  items.push_back({"Toggle Symlink Following", MenuAction::ToggleFollowSymlinks, true, std::string(), std::vector<MenuItem>()});
-  items.push_back({"Show History", MenuAction::ShowHistory, true, std::string(), std::vector<MenuItem>()});
+  items.push_back({"Toggle Symlink Following", MenuAction::ToggleFollowSymlinks, true, std::string(), std::vector<MenuItem>()});
   items.push_back({"Refresh", MenuAction::Refresh, true, std::string(), std::vector<MenuItem>()});
   return items;
 }
@@ -7406,9 +7424,7 @@ static void executeMenuAction(AppState& app, MenuAction action, int rowIdx)
       app.toast.show(app.fm.followSymlinks() ? "Symlink following: on" : "Symlink following: off");
       saveConfig(app);
       break;
-    case MenuAction::ShowHistory:
-      app.modal.openInfo("History", buildHistoryText(app));
-      break;
+
 
     case MenuAction::OpenWith:
       if (rowIdx >= 0)
