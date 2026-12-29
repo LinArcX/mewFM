@@ -1983,6 +1983,18 @@ static void keyCallback(GLFWwindow* window, int key, int scancode, int action, i
         app->modal.active = false;
       }
     }
+    else if (app->modal.type == ModalType::Properties)
+    {
+      if (key == GLFW_KEY_TAB || key == GLFW_KEY_LEFT || key == GLFW_KEY_RIGHT)
+      {
+        app->modal.focus = (app->modal.focus == 0) ? 1 : 0;
+      }
+      else if (key == GLFW_KEY_ENTER || key == GLFW_KEY_KP_ENTER)
+      {
+        app->modal.result = (app->modal.focus == 0) ? ModalResult::No : ModalResult::Ok;
+        app->modal.active = false;
+      }
+    }
     else if (app->modal.type == ModalType::OpenWith)
     {
       if (key == GLFW_KEY_TAB)
@@ -3398,6 +3410,22 @@ static void openEntry(AppState& app, int index)
 }
 
 /**
+ * @brief Converts a 10-character permission string into permission bits.
+ * @param permText Permission string such as "drwxr-xr-x".
+ * @return Permission bits, or 0 when @p permText is malformed.
+ */
+static unsigned int modeFromPermText(const std::string& permText);
+
+/**
+ * @brief Adds @p bit to @p mode when @p on is true.
+ * @param mode Permission bits to modify.
+ * @param bit  Permission bit to add or remove.
+ * @param on   True to set the bit, false to clear it.
+ * @return The updated permission bits.
+ */
+static unsigned int toggleModeBit(unsigned int mode, int bit, bool on);
+
+/**
  * @brief Shows a Properties modal describing the entry at @p index.
  * @param app   Application state.
  * @param index Row index to inspect.
@@ -3413,7 +3441,6 @@ static void showProperties(AppState& app, int index)
   std::string full = joinPath(app.fm.currentPath(), e.name);
 
   std::string msg;
-  msg += "Name: " + e.name + "\n";
   msg += "Path: " + full + "\n";
   msg += "Type: " + e.typeText + "\n";
   if (e.isDirectory)
@@ -3425,10 +3452,57 @@ static void showProperties(AppState& app, int index)
     msg += "Size: " + e.sizeText + " (" + std::to_string(e.sizeBytes) + " bytes)\n";
   }
   msg += "Owner: " + e.ownerText + "\n";
-  msg += "Permissions: " + e.permText + "\n";
   msg += std::string("Executable: ") + (e.isExecutable ? "yes" : "no");
 
-  app.modal.openInfo("Properties", msg);
+  app.modal.openProperties(full, e.name, msg,
+                           modeFromPermText(e.permText), e.isDirectory);
+}
+
+/**
+ * @brief Converts a 10-character permission string into permission bits.
+ * @param permText Permission string such as "drwxr-xr-x".
+ * @return Permission bits, or 0 when @p permText is malformed.
+ */
+static unsigned int modeFromPermText(const std::string& permText)
+{
+  if (permText.size() != 10)
+  {
+    return 0u;
+  }
+  const int flags[9] = {S_IRUSR, S_IWUSR, S_IXUSR,
+                        S_IRGRP, S_IWGRP, S_IXGRP,
+                        S_IROTH, S_IWOTH, S_IXOTH};
+  unsigned int mode = 0u;
+  for (int i = 0; i < 9; i++)
+  {
+    const char c = permText[static_cast<size_t>(i) + 1];
+    if (c != '-' && c != 'r' && c != 'w' && c != 'x')
+    {
+      return 0u;
+    }
+    if (c != '-')
+    {
+      mode |= static_cast<unsigned int>(flags[i]);
+    }
+  }
+  return mode;
+}
+
+/**
+ * @brief Adds @p bit to @p mode when @p on is true.
+ * @param mode Permission bits to modify.
+ * @param bit  Permission bit to add or remove.
+ * @param on   True to set the bit, false to clear it.
+ * @return The updated permission bits.
+ */
+static unsigned int toggleModeBit(unsigned int mode, int bit, bool on)
+{
+  const unsigned int mask = static_cast<unsigned int>(bit);
+  if (on)
+  {
+    return mode | mask;
+  }
+  return mode & ~mask;
 }
 
 /**
@@ -4031,11 +4105,17 @@ static void drawModal(
   float px = (w - boxW) * 0.5f;
 
   float boxH = (modal.type == ModalType::Settings) ? 380.0f : kModalHeight;
-  if (modal.type != ModalType::Settings)
+  float messageH = 0.0f;
+  if (modal.type == ModalType::Properties)
+  {
+    boxH += 42.0f + 3.0f * 30.0f + 30.0f;
+  }
+  else if (modal.type != ModalType::Settings)
   {
     float bounds[4];
     nvgTextBoxBounds(vg, px + 16.0f, 0.0f, boxW - 32.0f, modal.message.c_str(), nullptr, bounds);
     float textH = bounds[3] - bounds[1];
+    messageH = textH;
     boxH = 94.0f + textH;
     if (boxH < kModalHeight)
     {
@@ -4244,6 +4324,78 @@ static void drawModal(
   }
   else
   {
+  if (modal.type == ModalType::Properties)
+  {
+    const int perms[9] = {S_IRUSR, S_IWUSR, S_IXUSR,
+                          S_IRGRP, S_IWGRP, S_IXGRP,
+                          S_IROTH, S_IWOTH, S_IXOTH};
+    const char* scopeNames[3] = {"User", "Group", "Other"};
+    const char* bitNames[3] = {"r", "w", "x"};
+    const float labelW = 56.0f;
+    const float boxW2 = 30.0f;
+    const float boxGap = 6.0f;
+    const float gridX = px + 24.0f + labelW;
+    const float rowH = 30.0f;
+    float gy = py + 50.0f + messageH + 16.0f;
+
+    nvgFontSize(vg, g_fontSize);
+    nvgFillColor(vg, nvgRGBf(0.85f, 0.85f, 0.85f));
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    nvgText(vg, px + 24.0f, gy + rowH * 0.5f, "Name:", nullptr);
+    nvgText(vg, gridX, gy + rowH * 0.5f,
+            truncateToWidth(vg, modal.propsName, boxW - 24.0f - labelW - 16.0f).c_str(), nullptr);
+    gy += rowH;
+
+    nvgFillColor(vg, nvgRGBf(0.85f, 0.85f, 0.85f));
+    nvgText(vg, px + 24.0f, gy + rowH * 0.5f, "Permissions:", nullptr);
+
+    for (int row = 0; row < 3; row++)
+    {
+      float ry = gy + static_cast<float>(row) * rowH;
+      nvgFillColor(vg, nvgRGBf(0.85f, 0.85f, 0.85f));
+      nvgText(vg, gridX + boxW2 + boxGap * 2.0f, ry + rowH * 0.5f,
+              scopeNames[static_cast<size_t>(row)], nullptr);
+      const float boxStartX = gridX + boxW2 * 3.0f + boxGap * 4.0f;
+      for (int col = 0; col < 3; col++)
+      {
+        const int bit = perms[static_cast<size_t>(row * 3 + col)];
+        const bool on = (modal.propsMode & static_cast<unsigned int>(bit)) != 0;
+        const float bx = boxStartX + static_cast<float>(col) * (boxW2 + boxGap);
+        const bool hover = inRect(g_mouseX, g_mouseY, bx, ry, boxW2, rowH);
+        if (hover && g_mouseClicked)
+        {
+          modal.propsMode = toggleModeBit(modal.propsMode, bit, !on);
+          modal.propsDirty = true;
+          g_mouseClicked = false;
+        }
+        nvgBeginPath(vg);
+        nvgRoundedRect(vg, bx, ry, boxW2, rowH, 3.0f);
+        if (on)
+        {
+          nvgFillColor(vg, nvgRGBf(0.35f, 0.55f, 0.85f));
+        }
+        else
+        {
+          nvgFillColor(vg, nvgRGBf(0.15f, 0.15f, 0.15f));
+        }
+        nvgFill(vg);
+        nvgStrokeColor(vg, hover ? nvgRGBf(0.6f, 0.6f, 0.6f) : nvgRGBf(0.35f, 0.35f, 0.35f));
+        nvgStrokeWidth(vg, 1.0f);
+        nvgStroke(vg);
+        nvgFillColor(vg, on ? nvgRGBf(0.97f, 0.97f, 0.97f) : nvgRGBf(0.55f, 0.55f, 0.55f));
+        nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgText(vg, bx + boxW2 * 0.5f, ry + rowH * 0.5f, bitNames[static_cast<size_t>(col)], nullptr);
+      }
+    }
+
+    gy += 3.0f * rowH;
+    char octalBuf[16];
+    std::snprintf(octalBuf, sizeof(octalBuf), "%s%04o",
+                  modal.propsIsDirectory ? "d" : "-", modal.propsMode & 07777u);
+    nvgFillColor(vg, nvgRGBf(0.7f, 0.7f, 0.7f));
+    nvgText(vg, gridX, gy + rowH * 0.5f, octalBuf, nullptr);
+  }
+
     nvgFontSize(vg, g_fontSize);
     nvgFillColor(vg, nvgRGBf(0.85f, 0.85f, 0.85f));
     nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_TOP);
@@ -4253,7 +4405,7 @@ static void drawModal(
   float by = py + boxH - kModalBtnH - 16.0f;
   ModalResult clicked = ModalResult::None;
 
-  if (modal.type == ModalType::Confirm)
+  if (modal.type == ModalType::Confirm || modal.type == ModalType::Properties)
   {
     float total = kModalBtnW * 2.0f + kModalBtnGap;
     float bx = px + (boxW - total) * 0.5f;
@@ -4263,7 +4415,9 @@ static void drawModal(
     {
       modal.focus = 0;
     }
-    drawModalButton(vg, bx, by, kModalBtnW, kModalBtnH, "No", hoverNo, modal.focus == 0);
+    drawModalButton(vg, bx, by, kModalBtnW, kModalBtnH,
+                    (modal.type == ModalType::Properties) ? "Cancel" : "No",
+                    hoverNo, modal.focus == 0);
     if (hoverNo && g_mouseClicked)
     {
       clicked = ModalResult::No;
@@ -4275,7 +4429,9 @@ static void drawModal(
     {
       modal.focus = 1;
     }
-    drawModalButton(vg, bx, by, kModalBtnW, kModalBtnH, "Yes", hoverYes, modal.focus == 1);
+    drawModalButton(vg, bx, by, kModalBtnW, kModalBtnH,
+                    (modal.type == ModalType::Properties) ? "Apply" : "Yes",
+                    hoverYes, modal.focus == 1);
     if (hoverYes && g_mouseClicked)
     {
       clicked = ModalResult::Yes;
@@ -6823,6 +6979,26 @@ static void handleModalResult(AppState& app)
   app.modal.result = ModalResult::None;
   PendingConfirm pending = app.pendingConfirm;
   app.pendingConfirm = PendingConfirm::None;
+  if (app.modal.type == ModalType::Properties)
+  {
+    if (r == ModalResult::Ok && app.modal.propsDirty && !app.modal.propsPath.empty())
+    {
+      std::filesystem::path p(app.modal.propsPath);
+      const std::string baseName = p.filename().string();
+      if (!app.fm.setPermissions(baseName, app.modal.propsMode))
+      {
+        app.modal.openInfo("Error", "Could not change permissions.");
+      }
+      else
+      {
+        app.toast.show("Permissions updated");
+      }
+      clearSelection(app);
+      app.scrollOffset = 0.0f;
+    }
+    app.modal.close();
+    return;
+  }
 
   if (pending == PendingConfirm::OpenWith)
   {

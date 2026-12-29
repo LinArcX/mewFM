@@ -235,6 +235,14 @@ public:
   [[nodiscard]] bool deleteEntry(const std::string& name);
 
   /**
+   * @brief Changes the permission bits of an entry inside the current directory.
+   * @param name Name of the entry (no path separators).
+   * @param mode New permission bits (only the low 12 bits are applied).
+   * @return True on success.
+   */
+  [[nodiscard]] bool setPermissions(const std::string& name, unsigned int mode);
+
+  /**
    * @brief Moves an entry to the freedesktop.org trash directory.
    * @param name Name of the entry to move to trash.
    * @return True on success.

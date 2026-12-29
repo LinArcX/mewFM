@@ -43,4 +43,4 @@
 ☑ Copy/move history (top bar button, table view)
 ☑ Atomic copy/move with stop and rollback
 ☑ Copy/move src/dst visibility
-□ Permission editor in Properties
+☑ Permission editor in Properties

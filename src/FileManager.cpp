@@ -588,6 +588,40 @@ bool FileManager::trashEntry(const std::string& name)
   return loadPath(m_currentPath);
 }
 
+/**
+ * @brief Changes the permission bits of an entry in the current directory.
+ *
+ * Uses chmod() on the entry itself; for symlinks the operation applies to
+ * the link target, matching the behaviour of the chmod(1) utility.
+ *
+ * @param name Name of the entry (no path separators).
+ * @param mode New permission bits; only the low 12 bits are applied.
+ * @return True on success.
+ */
+bool FileManager::setPermissions(const std::string& name, unsigned int mode)
+{
+  if (name.empty() || name == "." || name == "..")
+  {
+    return false;
+  }
+  if (name.find('/') != std::string::npos)
+  {
+    return false;
+  }
+  const unsigned int bits = mode & 07777u;
+  std::error_code ec;
+  fs::path full = fs::path(m_currentPath) / name;
+  if (!fs::exists(full, ec))
+  {
+    return false;
+  }
+  if (::chmod(full.c_str(), static_cast<mode_t>(bits)) != 0)
+  {
+    return false;
+  }
+  return loadPath(m_currentPath);
+}
+
 bool FileManager::extractArchive(const std::string& name)
 {
   if (name.empty() || name == "." || name == "..")

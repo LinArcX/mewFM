@@ -18,6 +18,7 @@ enum class ModalType
   Confirm,  ///< Confirmation modal with Yes/No buttons.
   OpenWith, ///< Application chooser with a scrollable list.
   Settings, ///< Application settings modal.
+  Properties, ///< Entry properties with an editable permission grid.
 };
 
 /**
@@ -68,6 +69,12 @@ struct Modal
   std::string settingsFilter;                  ///< Search filter for the font dropdown.
   int settingsSelectedItem = -1;               ///< Highlighted item in the font dropdown.
   bool applyFontPending = false;               ///< Set to true when the user selects a font.
+  std::string propsPath;                        ///< Absolute path of the entry shown in Properties.
+  std::string propsName;                        ///< Display name of the entry shown in Properties.
+  std::string propsDetails;                     ///< Read-only metadata lines (type, size, owner).
+  unsigned int propsMode = 0;                   ///< Permission bits currently shown in Properties.
+  bool propsIsDirectory = false;                ///< True when the entry is a directory.
+  bool propsDirty = false;                      ///< True when the user changed a permission bit.
 
   /**
    * @brief Opens an informational modal with a single OK button.
@@ -150,6 +157,34 @@ struct Modal
     openWithScroll = 0;
     openWithScrollToSelected = true;
     openWithScrollToCenter = true;
+  }
+
+  /**
+   * @brief Opens the Properties dialog for one entry.
+   * @param path   Absolute path of the entry.
+   * @param name   Display name of the entry.
+   * @param details Read-only metadata lines shown above the permission grid.
+   * @param mode   Current permission bits.
+   * @param isDir  True when the entry is a directory.
+   */
+  void openProperties(const std::string& path,
+                      const std::string& name,
+                      const std::string& details,
+                      unsigned int mode,
+                      bool isDir)
+  {
+    active = true;
+    type = ModalType::Properties;
+    title = "Properties";
+    message = details;
+    result = ModalResult::None;
+    focus = 1;
+    propsPath = path;
+    propsName = name;
+    propsDetails = details;
+    propsMode = mode;
+    propsIsDirectory = isDir;
+    propsDirty = false;
   }
 
   /**

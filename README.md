@@ -34,7 +34,7 @@ A minimal, fast file manager for Linux, written in C++ with GLFW, NanoVG, and ou
 - Command-line argument: `mewFM <path>`
 - Embedded font and icons
 - Extract tar / zip archives (right-click → "Extract")
-- Properties dialog (right-click → "Properties")- Copy/move history (top bar button near filter, table view)
+- Properties dialog (right-click → "Properties") with an editable permission grid (user/group/other r/w/x and octal readout)- Copy/move history (top bar button near filter, table view)
 - Toast notifications for short status messages
 
 ## Build

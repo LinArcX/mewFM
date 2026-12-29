@@ -6,7 +6,7 @@ Concrete, verified-open items. Keep this list in sync with `ROADMAP.md`
 ## Features
 
 - [x] List / grid view toggle
-- [ ] Permission editor in the Properties dialog
+- [x] Permission editor in the Properties dialog
 
 - [x] Ability to view all copy/move history in mewFM from a clean History table.
 - [x] Copy/Move should be atomic operation.
