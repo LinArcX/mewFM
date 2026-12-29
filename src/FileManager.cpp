@@ -214,6 +214,16 @@ static std::string lowercaseCopy(const std::string& s)
  * @param suffix Suffix to test (null-terminated).
  * @return True if @p s ends with @p suffix.
  */
+static std::string atomicTempName(const std::string& name)
+{
+  std::string base = name;
+  if (base.empty())
+  {
+    base = "item";
+  }
+  return ".mewfm-atomic-" + base;
+}
+
 static bool endsWith(const std::string& s, const char* suffix)
 {
   size_t sl = std::strlen(suffix);
@@ -844,7 +854,78 @@ void FileManager::clearFileOp()
   m_opDstFd = -1;
   m_opFailed = false;
   m_opPaused = false;
+  m_opCancelled = false;
+  m_opCreatedPaths.clear();
   m_opProgress = FileOpProgress();
+}
+
+void FileManager::trackCreatedEntry(const std::string& createdPath)
+{
+  if (!createdPath.empty())
+  {
+    m_opCreatedPaths.push_back(createdPath);
+  }
+}
+
+void FileManager::rollbackCreatedEntries()
+{
+  std::error_code ec;
+  for (size_t i = 0; i < m_opCreatedPaths.size(); i++)
+  {
+    fs::remove_all(fs::path(m_opCreatedPaths[i]), ec);
+    ec.clear();
+  }
+  m_opCreatedPaths.clear();
+}
+
+bool FileManager::commitAtomic()
+{
+  std::error_code ec;
+  for (size_t i = 0; i < m_opTopNames.size(); i++)
+  {
+    if (m_opCancelled)
+    {
+      return false;
+    }
+    fs::path tempPath = fs::path(m_opDstDir) / atomicTempName(m_opTopNames[i]);
+    fs::path dstPath = fs::path(m_opDstDir) / m_opTopNames[i];
+    if (!fs::exists(tempPath, ec))
+    {
+      ec.clear();
+      continue;
+    }
+    if (fs::exists(dstPath, ec))
+    {
+      return false;
+    }
+    fs::rename(tempPath, dstPath, ec);
+    if (ec)
+    {
+      return false;
+    }
+    m_opCreatedPaths.push_back(dstPath.string());
+    m_opProgress.src = m_opSrcDir;
+    m_opProgress.dst = m_opDstDir;
+  }
+  return true;
+}
+
+void FileManager::setFileOpCancelled(bool cancel)
+{
+  if (!m_opProgress.active)
+  {
+    return;
+  }
+  if (m_opCancelled == cancel)
+  {
+    return;
+  }
+  m_opCancelled = cancel;
+}
+
+bool FileManager::fileOpCancelled() const
+{
+  return m_opCancelled;
 }
 
 void FileManager::closeFileOpFds()
@@ -966,18 +1047,18 @@ bool FileManager::buildFileOpPlan(const std::string& srcDir,
     {
       return false;
     }
-    fs::path dst = fs::path(dstDir) / dstName;
+    fs::path atomicDst = fs::path(dstDir) / atomicTempName(dstName);
 
     if (srcIsLink)
     {
       FileOpSymlink link;
       link.src = src.string();
-      link.dst = dst.string();
+      link.dst = atomicDst.string();
       m_opSymlinks.push_back(link);
     }
     else if (fs::is_directory(src, ec))
     {
-      if (!collectDirPlan(src.string(), dst.string()))
+      if (!collectDirPlan(src.string(), atomicDst.string()))
       {
         return false;
       }
@@ -992,7 +1073,7 @@ bool FileManager::buildFileOpPlan(const std::string& srcDir,
       }
       FileOpFile f;
       f.src = src.string();
-      f.dst = dst.string();
+      f.dst = atomicDst.string();
       f.size = static_cast<unsigned long long>(sz);
       m_opFiles.push_back(f);
       m_opTotalBytes += f.size;
@@ -1118,6 +1199,8 @@ bool FileManager::startPaste()
   m_opDstDir = dstDir;
   m_opTopNames = m_clipboardNames;
   m_opBuffer.resize(64 * 1024);
+  m_opProgress.src = srcDir;
+  m_opProgress.dst = dstDir;
 
   if (isMove && sameDevice(srcDir, dstDir))
   {
@@ -1167,9 +1250,12 @@ bool FileManager::startDropCopy(const std::vector<std::string>& srcPaths,
 
   clearFileOp();
   m_opDstDir = dstDir;
+  m_opSrcDir = fs::path(srcPaths[0]).parent_path().string();
   m_opBuffer.resize(64 * 1024);
   m_opKind = FileOpKind::Copy;
   m_opStage = FileOpStage::MakeDirs;
+  m_opProgress.src = m_opSrcDir;
+  m_opProgress.dst = m_opDstDir;
 
   size_t added = 0;
   for (size_t i = 0; i < srcPaths.size(); i++)
@@ -1192,7 +1278,8 @@ bool FileManager::startDropCopy(const std::vector<std::string>& srcPaths,
     {
       return false;
     }
-    const fs::path dst = fs::path(dstDir) / dstName;
+    const fs::path dst = fs::path(dstDir) / atomicTempName(dstName);
+    m_opTopNames.push_back(dstName);
 
     const std::string srcStr = src.string();
     const std::string dstStr = dst.string();
@@ -1275,6 +1362,8 @@ bool FileManager::startDropMove(const std::vector<std::string>& srcPaths, const 
   m_opKind = FileOpKind::Move;
   m_opStage = FileOpStage::MakeDirs;
   m_opSrcDir = fs::path(srcPaths[0]).parent_path().string();
+  m_opProgress.src = m_opSrcDir;
+  m_opProgress.dst = m_opDstDir;
 
   size_t added = 0;
   for (size_t i = 0; i < srcPaths.size(); i++)
@@ -1294,7 +1383,7 @@ bool FileManager::startDropMove(const std::vector<std::string>& srcPaths, const 
     }
     
     const std::string srcStr = src.string();
-    const std::string dstStr = (fs::path(dstDir) / baseName).string();
+    const std::string dstStr = (fs::path(dstDir) / atomicTempName(baseName)).string();
     
     if (dstStr.size() > srcStr.size() &&
         dstStr.compare(0, srcStr.size(), srcStr) == 0 &&
@@ -1354,6 +1443,12 @@ bool FileManager::startDropMove(const std::vector<std::string>& srcPaths, const 
 
 bool FileManager::stepCopyChunk()
 {
+  if (m_opCancelled)
+  {
+    closeFileOpFds();
+    return true;
+  }
+
   if (m_opSrcFd < 0)
   {
     if (m_opFileIndex >= m_opFiles.size())
@@ -1372,6 +1467,7 @@ bool FileManager::stepCopyChunk()
       ::close(sfd);
       return false;
     }
+    trackCreatedEntry(f.dst);
     m_opSrcFd = sfd;
     m_opDstFd = dfd;
   }
@@ -1415,6 +1511,10 @@ bool FileManager::stepFileOp(double budgetSeconds)
   const double startTime = monotonicSeconds();
   while (true)
   {
+    if (m_opCancelled)
+    {
+      return true;
+    }
     if (monotonicSeconds() - startTime >= budgetSeconds)
     {
       return false;
@@ -1439,6 +1539,7 @@ bool FileManager::stepFileOp(double budgetSeconds)
           m_opFailed = true;
           return true;
         }
+        trackCreatedEntry(m_opDirs[m_opDirIndex]);
         m_opDirIndex++;
         break;
       }
@@ -1454,9 +1555,7 @@ bool FileManager::stepFileOp(double budgetSeconds)
           }
           else
           {
-            m_opStage = (m_opKind == FileOpKind::Move)
-              ? FileOpStage::DeleteSources
-              : FileOpStage::None;
+            m_opStage = FileOpStage::CommitAtomic;
           }
           break;
         }
@@ -1472,9 +1571,7 @@ bool FileManager::stepFileOp(double budgetSeconds)
       {
         if (m_opSymlinkIndex >= m_opSymlinks.size())
         {
-          m_opStage = (m_opKind == FileOpKind::Move)
-            ? FileOpStage::DeleteSources
-            : FileOpStage::None;
+          m_opStage = FileOpStage::CommitAtomic;
           break;
         }
         const FileOpSymlink& link = m_opSymlinks[m_opSymlinkIndex];
@@ -1485,12 +1582,41 @@ bool FileManager::stepFileOp(double budgetSeconds)
           m_opFailed = true;
           return true;
         }
+        trackCreatedEntry(link.dst);
         m_opSymlinkIndex++;
+        break;
+      }
+
+      case FileOpStage::CommitAtomic:
+      {
+        if (m_opCancelled)
+        {
+          m_opFailed = true;
+          return true;
+        }
+        if (!commitAtomic())
+        {
+          m_opFailed = true;
+          return true;
+        }
+        if (m_opKind == FileOpKind::Move)
+        {
+          m_opStage = FileOpStage::DeleteSources;
+        }
+        else
+        {
+          m_opStage = FileOpStage::None;
+        }
         break;
       }
 
       case FileOpStage::DeleteSources:
       {
+        if (m_opCancelled)
+        {
+          m_opFailed = true;
+          return true;
+        }
         if (m_opDeleteIndex >= m_opTopNames.size())
         {
           m_opStage = FileOpStage::None;
@@ -1499,12 +1625,22 @@ bool FileManager::stepFileOp(double budgetSeconds)
         std::error_code ec;
         fs::path src = fs::path(m_opSrcDir) / m_opTopNames[m_opDeleteIndex];
         fs::remove_all(src, ec);
+        if (ec)
+        {
+          m_opFailed = true;
+          return true;
+        }
         m_opDeleteIndex++;
         break;
       }
 
       case FileOpStage::RenameTopLevel:
       {
+        if (m_opCancelled)
+        {
+          m_opFailed = true;
+          return true;
+        }
         if (m_opRenameIndex >= m_opTopNames.size())
         {
           m_opDoneBytes = m_opTotalBytes;
@@ -1514,11 +1650,6 @@ bool FileManager::stepFileOp(double budgetSeconds)
         std::error_code ec;
         fs::path src = fs::path(m_opSrcDir) / m_opTopNames[m_opRenameIndex];
         fs::path dst = fs::path(m_opDstDir) / m_opTopNames[m_opRenameIndex];
-        m_opRenameIndex++;
-        if (src == dst)
-        {
-          break;
-        }
         if (fs::exists(dst, ec))
         {
           m_opFailed = true;
@@ -1530,6 +1661,8 @@ bool FileManager::stepFileOp(double budgetSeconds)
           m_opFailed = true;
           return true;
         }
+        trackCreatedEntry(dst.string());
+        m_opRenameIndex++;
         break;
       }
     }
@@ -1539,23 +1672,34 @@ bool FileManager::stepFileOp(double budgetSeconds)
 void FileManager::finalizeFileOp(bool success)
 {
   closeFileOpFds();
+
+  const FileOpKind finishedKind = m_opKind;
+  const bool cancelled = m_opCancelled;
+
+  if (!success)
+  {
+    rollbackCreatedEntries();
+  }
+
   m_opProgress.active = false;
   m_opProgress.failed = !success;
+  m_opProgress.cancelled = cancelled;
   m_opProgress.paused = false;
   m_opProgress.doneBytes = m_opDoneBytes;
   m_opProgress.totalBytes = m_opTotalBytes;
+  m_opProgress.src = m_opSrcDir;
+  m_opProgress.dst = m_opDstDir;
   m_opStage = FileOpStage::None;
-  m_opKind = FileOpKind::None;  m_opProgress.doneBytes = m_opDoneBytes;
-  m_opProgress.totalBytes = m_opTotalBytes;
-  addHistoryEntry(m_opKind == FileOpKind::Move ? "Move" : "Copy",
+  m_opKind = FileOpKind::None;
+  m_opFailed = !success;
+  m_opCancelled = false;
+  m_opPaused = false;
+
+  addHistoryEntry(finishedKind == FileOpKind::Move ? "Move" : "Copy",
                   m_opSrcDir,
                   m_opDstDir,
                   m_opTopNames,
                   success);
-  m_opStage = FileOpStage::None;
-  m_opKind = FileOpKind::None;
-  m_opFailed = !success;
-  m_opPaused = false;
 
   if (success && m_clipboardMode == ClipboardMode::Cut)
   {
@@ -1574,6 +1718,12 @@ FileOpStatus FileManager::pollFileOp()
     return FileOpStatus::Idle;
   }
 
+  if (m_opCancelled)
+  {
+    finalizeFileOp(false);
+    return FileOpStatus::Cancelled;
+  }
+
   if (m_opPaused)
   {
     m_opProgress.paused = true;
@@ -1585,6 +1735,8 @@ FileOpStatus FileManager::pollFileOp()
 
   m_opProgress.doneBytes = m_opDoneBytes;
   m_opProgress.totalBytes = m_opTotalBytes;
+  m_opProgress.src = m_opSrcDir;
+  m_opProgress.dst = m_opDstDir;
 
   if (!done)
   {

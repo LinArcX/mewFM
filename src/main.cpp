@@ -7906,6 +7906,15 @@ static void drawStatusBar(NVGcontext* vg, AppState& app, float x, float y, float
     nvgTextBounds(vg, 0.0f, 0.0f, prog.label.c_str(), nullptr, lb2);
     px += (lb2[2] - lb2[0]) + 10.0f;
 
+    if (!prog.src.empty() && !prog.dst.empty())
+    {
+      std::string route = prog.src + " -> " + prog.dst;
+      nvgText(vg, px, textY, route.c_str(), nullptr);
+      float lb3[4];
+      nvgTextBounds(vg, 0.0f, 0.0f, route.c_str(), nullptr, lb3);
+      px += (lb3[2] - lb3[0]) + 10.0f;
+    }
+
     const float barW = 140.0f;
     const float barH = 8.0f;
     const float barY = cy - barH * 0.5f;
@@ -7980,6 +7989,19 @@ static void drawStatusBar(NVGcontext* vg, AppState& app, float x, float y, float
     if (pauseHover && g_mouseClicked)
     {
       app.fm.setFileOpPaused(!isPaused);
+    }
+
+    const float stopBtnW = 54.0f;
+    const float stopBtnH = 18.0f;
+    const float stopBtnY = cy - stopBtnH * 0.5f;
+    const bool stopHover = inRect(g_mouseX, g_mouseY, px + pauseBtnW + 4.0f, stopBtnY, stopBtnW, stopBtnH);
+    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgText(vg, px + pauseBtnW + 4.0f + stopBtnW * 0.5f, stopBtnY + stopBtnH * 0.5f, "Stop", nullptr);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    if (stopHover && g_mouseClicked)
+    {
+      app.fm.setFileOpCancelled(true);
+      g_mouseClicked = false;
     }
   }
 
@@ -8165,6 +8187,10 @@ int main(int argc, char** argv)
       else if (opStatus == FileOpStatus::FinishedMove)
       {
         app.toast.show("Moved");
+      }
+      else if (opStatus == FileOpStatus::Cancelled)
+      {
+        app.toast.show("File operation cancelled");
       }
       else if (opStatus == FileOpStatus::Failed)
       {

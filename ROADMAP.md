@@ -41,4 +41,6 @@
 ## TODO
 □ List / grid view toggle
 ☑ Copy/move history (top bar button, table view)
+☑ Atomic copy/move with stop and rollback
+☑ Copy/move src/dst visibility
 □ Permission editor in Properties

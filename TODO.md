@@ -9,8 +9,8 @@ Concrete, verified-open items. Keep this list in sync with `ROADMAP.md`
 - [ ] Permission editor in the Properties dialog
 
 - [x] Ability to view all copy/move history in mewFM from a clean History table.
-- [ ] Copy/Move shold be atomic operation.
-- [ ] When we copy/move files/dirs, we should be able to:
+- [x] Copy/Move should be atomic operation.
+- [x] When we copy/move files/dirs, we should be able to:
   - to see the src/dst of copy/move operation.
   - stop it(it should be atomic copy/move)
 

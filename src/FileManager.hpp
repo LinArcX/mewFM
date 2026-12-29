@@ -71,6 +71,7 @@ enum class FileOpStatus
   FinishedCopy, ///< A copy operation completed successfully.
   FinishedMove, ///< A move operation completed successfully.
   Failed,       ///< The operation failed.
+  Cancelled,    ///< The operation was cancelled by the user.
 };
 
 /**
@@ -84,7 +85,10 @@ struct FileOpProgress
   bool active = false;               ///< True while a file operation is running.
   bool failed = false;               ///< True when the last operation failed.
   bool paused = false;               ///< True when the user paused the operation.
+  bool cancelled = false;            ///< True when the operation was cancelled.
   std::string label;                 ///< Human-readable description of the operation.
+  std::string src;                   ///< Source directory of the operation.
+  std::string dst;                   ///< Destination directory of the operation.
   unsigned long long totalBytes = 0; ///< Total number of bytes to process.
   unsigned long long doneBytes = 0;  ///< Number of bytes processed so far.
 };
@@ -317,6 +321,14 @@ public:
 
   /** @return True if the current file operation is paused. */
   bool fileOpPaused() const;
+  /**
+   * @brief Requests cancellation of the currently running atomic copy/move operation.
+   * @param cancel True to stop the operation, false to allow it to continue.
+   */
+  void setFileOpCancelled(bool cancel);
+
+  /** @return True if cancellation has been requested for the current operation. */
+  bool fileOpCancelled() const;
 
   /** @return Copy/move history entries in chronological order. */
   const std::vector<FileOpHistoryEntry>& history() const;
@@ -375,6 +387,7 @@ private:
     MakeDirs,       ///< Create the destination directory tree.
     CopyFiles,      ///< Copy file contents chunk by chunk.
     CopySymlinks,   ///< Recreate symlinks at the destination.
+    CommitAtomic,   ///< Commit staged atomic copy/move results.
     DeleteSources,  ///< Remove source files after a cross-device move.
     RenameTopLevel, ///< Fast-path rename for same-device moves.
   };
@@ -465,6 +478,22 @@ private:
    * @param success True if the operation completed successfully.
    */
   void finalizeFileOp(bool success);
+  /**
+   * @brief Records one created destination entry so it can be rolled back.
+   * @param createdPath Absolute destination path.
+   */
+  void trackCreatedEntry(const std::string& createdPath);
+
+  /**
+   * @brief Rolls back partial destination entries created during an atomic operation.
+   */
+  void rollbackCreatedEntries();
+
+  /**
+   * @brief Commits staged atomic entries to their final destination.
+   * @return True on success, false on failure.
+   */
+  [[nodiscard]] bool commitAtomic();
 
   /**
    * @brief Resets all fields related to a running file operation.
@@ -577,6 +606,8 @@ private:
   int m_opSrcFd = -1;                         ///< Currently open source file descriptor.
   int m_opDstFd = -1;                         ///< Currently open destination file descriptor.
   bool m_opFailed = false;                    ///< Set to true if the operation failed.
-  bool m_opPaused = false;                    ///< True when the user paused the operation.
+  bool m_opPaused = false;                    ///< True when the user paused the operation.  bool m_opCancelled = false;                 ///< True when the user requested cancellation.  bool m_opCancelled = false;                 ///< True when the user requested cancellation.
+  std::vector<std::string> m_opCreatedPaths;  ///< Destination entries created during the operation.
+  bool m_opCancelled = false;                 ///< True when the user requested cancellation.
   FileOpProgress m_opProgress;                ///< Snapshot exposed to the UI.
 };
