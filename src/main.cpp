@@ -306,7 +306,8 @@ namespace
     int dragTargetIndex = -1;                          ///< Row index of the hovered target folder.
     float dragRowStartX = 0.0f;                        ///< Mouse X at drag start.
     float dragRowStartY = 0.0f;                        ///< Mouse Y at drag start.
-    bool gridView = false;                             ///< True when the file list is shown as a grid.
+    bool gridView = false;                             ///< True when the file list is shown as a grid.    bool gridView = false;                             ///< True when the file list is shown as a grid.
+    bool historyModalVisible = false;                   ///< True when the History dialog is open.
   };
 
   float g_mouseX = 0.0f;
@@ -3497,6 +3498,167 @@ static constexpr float kModalBtnGap =  10.0f;
  * @param hover   True when the mouse hovers the button.
  * @param focused True when the button has keyboard focus.
  */
+static void drawHistoryModal(
+  NVGcontext* vg,
+  AppState& app,
+  float w,
+  float h)
+{
+  if (!app.historyModalVisible)
+  {
+    return;
+  }
+
+  nvgBeginPath(vg);
+  nvgRect(vg, 0.0f, 0.0f, w, h);
+  nvgFillColor(vg, nvgRGBAf(0.0f, 0.0f, 0.0f, 0.55f));
+  nvgFill(vg);
+
+  const float boxW = 720.0f;
+  const float boxH = 480.0f;
+  const float px = (w - boxW) * 0.5f;
+  const float py = (h - boxH) * 0.5f;
+
+  nvgBeginPath(vg);
+  nvgRoundedRect(vg, px, py, boxW, boxH, 8.0f);
+  nvgFillColor(vg, nvgRGBf(0.20f, 0.20f, 0.20f));
+  nvgFill(vg);
+  nvgStrokeColor(vg, nvgRGBf(0.30f, 0.30f, 0.30f));
+  nvgStrokeWidth(vg, 1.0f);
+  nvgStroke(vg);
+
+  nvgFontFaceId(vg, g_activeFontId);
+  nvgFontSize(vg, g_fontSize + 1.0f);
+  nvgFillColor(vg, nvgRGBf(0.95f, 0.95f, 0.95f));
+  nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+  nvgText(vg, px + boxW * 0.5f, py + 34.0f, "History", nullptr);
+
+  const float tableX = px + 20.0f;
+  const float tableY = py + 70.0f;
+  const float rowH = 22.0f;
+  const float padY = 10.0f;
+  const float headerH = rowH + padY;
+  const float listH = boxH - headerH - padY - 50.0f;
+
+  nvgBeginPath(vg);
+  nvgRoundedRect(vg, tableX, tableY, boxW - 40.0f, headerH, 4.0f);
+  nvgFillColor(vg, nvgRGBf(0.16f, 0.16f, 0.16f));
+  nvgFill(vg);
+  nvgStrokeColor(vg, nvgRGBf(0.12f, 0.12f, 0.12f));
+  nvgStrokeWidth(vg, 1.0f);
+  nvgStroke(vg);
+
+  float bounds[4];
+  nvgTextBounds(vg, tableX + 14.0f, tableY + headerH * 0.5f, "Time", nullptr, bounds);
+  float colTime = tableX + 14.0f;
+  nvgFillColor(vg, nvgRGBf(0.75f, 0.75f, 0.75f));
+  nvgText(vg, colTime, tableY + headerH * 0.5f, "Time", nullptr);
+  float xTime = colTime + (bounds[2] - bounds[0]) + 24.0f;
+
+  nvgTextBounds(vg, xTime, tableY + headerH * 0.5f, "Action", nullptr, bounds);
+  float colAction = xTime;
+  nvgText(vg, colAction, tableY + headerH * 0.5f, "Action", nullptr);
+  float xAction = colAction + (bounds[2] - bounds[0]) + 24.0f;
+
+  nvgTextBounds(vg, xAction, tableY + headerH * 0.5f, "Name", nullptr, bounds);
+  float colName = xAction;
+  nvgText(vg, colName, tableY + headerH * 0.5f, "Name", nullptr);
+  float xName = colName + (bounds[2] - bounds[0]) + 24.0f;
+
+  nvgTextBounds(vg, xName, tableY + headerH * 0.5f, "From", nullptr, bounds);
+  float colFrom = xName;
+  nvgText(vg, colFrom, tableY + headerH * 0.5f, "From", nullptr);
+  float xFrom = colFrom + (bounds[2] - bounds[0]) + 24.0f;
+
+  nvgTextBounds(vg, xFrom, tableY + headerH * 0.5f, "To", nullptr, bounds);
+  float colTo = xFrom;
+  nvgText(vg, colTo, tableY + headerH * 0.5f, "To", nullptr);
+  float xTo = colTo + (bounds[2] - bounds[0]) + 24.0f;
+
+  nvgTextBounds(vg, xTo, tableY + headerH * 0.5f, "Result", nullptr, bounds);
+  float colResult = xTo;
+  nvgText(vg, colResult, tableY + headerH * 0.5f, "Result", nullptr);
+
+  const auto& hist = app.fm.history();
+  if (hist.empty())
+  {
+    nvgFontSize(vg, g_fontSize - 1.0f);
+    nvgFillColor(vg, nvgRGBf(0.55f, 0.55f, 0.55f));
+    nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+    nvgText(vg, px + boxW * 0.5f, py + boxH * 0.5f, "No copy/move history.", nullptr);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+  }
+  else
+  {
+    nvgSave(vg);
+    nvgScissor(vg, tableX, tableY + headerH, boxW - 40.0f, listH);
+    nvgFontSize(vg, g_fontSize - 1.0f);
+    nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+
+    int maxRows = static_cast<int>(listH / rowH) + 1;
+    int lastRow = static_cast<int>(hist.size());
+    int startRow = lastRow > maxRows ? lastRow - maxRows : 0;
+
+    for (int i = startRow; i < lastRow; i++)
+    {
+      const FileOpHistoryEntry& e = hist[static_cast<size_t>(i)];
+      float ry = tableY + headerH + static_cast<float>(i - startRow) * rowH;
+      float cy = ry + rowH * 0.5f;
+      float pad = 14.0f;
+      float maxFromW = xTo - xFrom - pad;
+      float maxToW = boxW - 40.0f - pad - pad - xTo - pad;
+
+      nvgFillColor(vg, (i % 2 == 0) ? nvgRGBAf(1.0f, 1.0f, 1.0f, 0.045f) : nvgRGBAf(0.0f, 0.0f, 0.0f, 0.0f));
+      nvgBeginPath(vg);
+      nvgRect(vg, tableX, ry, boxW - 40.0f, rowH);
+      nvgFill(vg);
+
+      nvgFillColor(vg, nvgRGBf(0.75f, 0.75f, 0.75f));
+      nvgText(vg, xTime, cy, truncateToWidth(vg, e.timestamp, 140.0f).c_str(), nullptr);
+
+      nvgFillColor(vg, nvgRGBf(0.95f, 0.95f, 0.95f));
+      nvgText(vg, xAction, cy, truncateToWidth(vg, e.action, 90.0f).c_str(), nullptr);
+      nvgText(vg, xName, cy, truncateToWidth(vg, e.name, xFrom - xName - pad).c_str(), nullptr);
+      nvgFillColor(vg, nvgRGBf(0.70f, 0.70f, 0.70f));
+      nvgText(vg, xFrom, cy, truncateToWidth(vg, e.srcDir, maxFromW).c_str(), nullptr);
+      nvgText(vg, xTo, cy, truncateToWidth(vg, e.dstDir, maxToW).c_str(), nullptr);
+
+      nvgFillColor(vg, e.success ? nvgRGBf(0.45f, 0.80f, 0.45f) : nvgRGBf(0.85f, 0.35f, 0.35f));
+      nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+      nvgText(vg, xTo + maxToW + pad + 24.0f, cy, e.success ? "OK" : "Failed", nullptr);
+      nvgTextAlign(vg, NVG_ALIGN_LEFT | NVG_ALIGN_MIDDLE);
+    }
+
+    nvgRestore(vg);
+  }
+
+  const float btnW = 90.0f;
+  const float btnH = 28.0f;
+  const float btnX = px + (boxW - btnW) * 0.5f;
+  const float btnY = py + boxH - btnH - 20.0f;
+
+  const bool closeHover = inRect(g_mouseX, g_mouseY, btnX, btnY, btnW, btnH);
+  nvgBeginPath(vg);
+  nvgRoundedRect(vg, btnX, btnY, btnW, btnH, 4.0f);
+  nvgFillColor(vg, closeHover ? nvgRGBf(0.35f, 0.35f, 0.35f) : nvgRGBf(0.27f, 0.27f, 0.27f));
+  nvgFill(vg);
+  nvgStrokeColor(vg, nvgRGBf(0.12f, 0.12f, 0.12f));
+  nvgStrokeWidth(vg, 1.0f);
+  nvgStroke(vg);
+
+  nvgFontFaceId(vg, g_activeFontId);
+  nvgFontSize(vg, g_fontSize);
+  nvgFillColor(vg, nvgRGBf(0.95f, 0.95f, 0.95f));
+  nvgTextAlign(vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+  nvgText(vg, btnX + btnW * 0.5f, btnY + btnH * 0.5f, "Close", nullptr);
+
+  if (closeHover && g_mouseClicked)
+  {
+    app.historyModalVisible = false;
+    g_mouseClicked = false;
+  }
+}
+
 static void drawModalButton(
   NVGcontext* vg,
   float x,
@@ -4430,7 +4592,6 @@ static void drawTabBar(NVGcontext* vg, AppState& app, float w)
  * @param app Application state.
  * @param w   Window width.
  */
-static std::string buildHistoryText(const AppState& app);
 
 static void drawTopBar(NVGcontext* vg, AppState& app, float w)
 {
@@ -4733,8 +4894,36 @@ static void drawTopBar(NVGcontext* vg, AppState& app, float w)
     const float historyBtnY = kTabBarHeight + (kToolBarHeight - kBtnSize) * 0.5f;
     const bool historyHover = inRect(g_mouseX, g_mouseY, historyBtnX, historyBtnY, kBtnSize, kBtnSize);
 
-    bndToolButton(vg, historyBtnX, historyBtnY, kBtnSize, kBtnSize, BND_CENTER,
-                  historyHover ? BND_HOVER : BND_DEFAULT, BND_ICON_FILE_BACKUP, "");
+    nvgBeginPath(vg);
+    nvgRoundedRect(vg, historyBtnX, historyBtnY, kBtnSize, kBtnSize, 4.0f);
+    nvgFillColor(vg, historyHover ? nvgRGBf(0.30f, 0.30f, 0.30f) : nvgRGBf(0.20f, 0.20f, 0.20f));
+    nvgFill(vg);
+    nvgStrokeColor(vg, nvgRGBf(0.10f, 0.10f, 0.10f));
+    nvgStrokeWidth(vg, 1.0f);
+    nvgStroke(vg);
+
+    const float hx = historyBtnX + kBtnSize * 0.5f;
+    const float hy = historyBtnY + kBtnSize * 0.5f;
+    const float r = 6.5f;
+    nvgBeginPath(vg);
+    nvgCircle(vg, hx, hy, r);
+    nvgStrokeColor(vg, nvgRGBf(0.88f, 0.88f, 0.88f));
+    nvgStrokeWidth(vg, 1.5f);
+    nvgStroke(vg);
+
+    nvgBeginPath(vg);
+    nvgMoveTo(vg, hx, hy);
+    nvgLineTo(vg, hx, hy - 4.5f);
+    nvgStrokeColor(vg, nvgRGBf(0.88f, 0.88f, 0.88f));
+    nvgStrokeWidth(vg, 1.5f);
+    nvgStroke(vg);
+
+    nvgBeginPath(vg);
+    nvgMoveTo(vg, hx, hy);
+    nvgLineTo(vg, hx + 3.0f, hy + 2.0f);
+    nvgStrokeColor(vg, nvgRGBf(0.88f, 0.88f, 0.88f));
+    nvgStrokeWidth(vg, 1.5f);
+    nvgStroke(vg);
 
     if (historyHover)
     {
@@ -4742,7 +4931,7 @@ static void drawTopBar(NVGcontext* vg, AppState& app, float w)
     }
     if (historyHover && g_mouseClicked)
     {
-      app.modal.openInfo("History", buildHistoryText(app));
+      app.historyModalVisible = true;
       g_mouseClicked = false;
     }
   }
@@ -6848,55 +7037,6 @@ static bool menuItemEnabled(const AppState& app, const MenuItem& item, int rowId
  * @param app Application state.
  * @return True if browsing the Trash folder.
  */
-static std::string escapeHistoryText(const std::string& s)
-{
-  std::string out;
-  out.reserve(s.size());
-  for (size_t i = 0; i < s.size(); i++)
-  {
-    const char c = s[i];
-    if (c == '\n')
-    {
-      out += "\\n";
-    }
-    else if (c == '\r')
-    {
-      out += "\\r";
-    }
-    else if (c == '\t')
-    {
-      out += "\\t";
-    }
-    else
-    {
-      out.push_back(c);
-    }
-  }
-  return out;
-}
-
-static std::string buildHistoryText(const AppState& app)
-{
-  const auto& hist = app.fm.history();
-  if (hist.empty())
-  {
-    return "No copy/move history.\n";
-  }
-  std::string msg;
-  for (size_t i = 0; i < hist.size(); i++)
-  {
-    const FileOpHistoryEntry& e = hist[i];
-    msg += e.timestamp + " ";
-    msg += e.action + " ";
-    msg += escapeHistoryText(e.name);
-    msg += " from ";
-    msg += escapeHistoryText(e.srcDir);
-    msg += " to ";
-    msg += escapeHistoryText(e.dstDir);
-    msg += e.success ? "\n" : " [failed]\n";
-  }
-  return msg;
-}
 
 static bool isInsideTrash(const AppState& app)
 {
@@ -8085,7 +8225,7 @@ int main(int argc, char** argv)
 
       resetOnPathChange(app);
       applyScroll(app, listH);
-      bool popupActive = app.modal.active || app.textInput.active;
+      bool popupActive = app.modal.active || app.textInput.active || app.historyModalVisible;
       bool clickBefore = g_mouseClicked;
       if (popupActive)
       {
@@ -8287,7 +8427,9 @@ int main(int argc, char** argv)
         g_mouseY = saveMouseY;
         g_mouseClicked = clickBefore;
         drawModal(vg, app, w, h);
+        drawTextInput(vg, app.textInput, w, h);        drawModal(vg, app, w, h);
         drawTextInput(vg, app.textInput, w, h);
+        drawHistoryModal(vg, app, w, h);
       }
 
       handleModalResult(app);
